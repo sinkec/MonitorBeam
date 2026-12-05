@@ -35,6 +35,10 @@ const AUDIO_CHANNELS: u64 = 2;
 const AUDIO_BYTES_PER_SAMPLE: u64 = 2 * AUDIO_CHANNELS;
 const NANOSECONDS_PER_SECOND: u64 = 1_000_000_000;
 const NANOSECONDS_PER_MILLISECOND: u64 = 1_000_000;
+/// Matroska rounds each part of the sound to a millisecond, so parts that belong
+/// together overlap or leave a few samples out, which is heard as crackling. A part
+/// that starts this close to the end of the one before follows it exactly.
+const SOUND_JOIN_TOLERANCE: u64 = 10 * NANOSECONDS_PER_MILLISECOND;
 /// Roughly half a second of decoded pictures, and more than a second of sound.
 const VIDEO_QUEUE_FRAMES: u32 = 16;
 const AUDIO_QUEUE_BUFFERS: u32 = 64;
@@ -332,7 +336,18 @@ struct SoundQueue {
 
 impl SoundQueue {
     fn push(&mut self, start: u64, data: Vec<u8>) {
+        let start = match self.end() {
+            Some(end) if start.abs_diff(end) <= SOUND_JOIN_TOLERANCE => end,
+            _ => start,
+        };
         self.parts.push_back((start, data));
+    }
+
+    /// Where the last part ends.
+    fn end(&self) -> Option<u64> {
+        self.parts
+            .back()
+            .map(|(start, data)| start + bytes_to_duration(data.len()))
     }
 
     fn clear(&mut self) {
@@ -345,9 +360,7 @@ impl SoundQueue {
 
     /// Whether the queue reaches as far as `time`.
     fn reaches(&self, time: u64) -> bool {
-        self.parts
-            .back()
-            .is_some_and(|(start, data)| start + bytes_to_duration(data.len()) >= time)
+        self.end().is_some_and(|end| end >= time)
     }
 
     /// Fills `output` with the sound from `start` on, leaving silence where there
@@ -1437,6 +1450,41 @@ mod tests {
         queue.read(time(1800), &mut output);
         assert_eq!(&output[..200 * 4], &part(0, 200)[..]);
         assert_eq!(&output[200 * 4..], &part(2, 300)[..]);
+    }
+
+    #[test]
+    fn sound_with_times_rounded_to_a_millisecond_has_no_holes() {
+        // Parts of 1024 samples (21.333 ms) at times rounded as Matroska does.
+        let samples = 1024;
+        let mut queue = SoundQueue::default();
+        for index in 0..50_u64 {
+            let exact = index * samples * NANOSECONDS_PER_SECOND / AUDIO_RATE;
+            let rounded = (exact + NANOSECONDS_PER_MILLISECOND / 2) / NANOSECONDS_PER_MILLISECOND
+                * NANOSECONDS_PER_MILLISECOND;
+            queue.push(rounded, vec![1; usize::try_from(samples).unwrap() * 4]);
+        }
+        let mut output = vec![0; 48_000 / 30 * 4];
+        let tick = NANOSECONDS_PER_SECOND / 30;
+        for index in 0..30 {
+            queue.read(index * tick, &mut output);
+            assert!(
+                output.iter().all(|&byte| byte == 1),
+                "a hole in tick {index}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_real_gap_in_the_sound_stays_silent() {
+        let time = |samples: u64| samples * NANOSECONDS_PER_SECOND / AUDIO_RATE;
+        let mut queue = SoundQueue::default();
+        queue.push(0, vec![1; 1000 * 4]);
+        queue.push(time(48_000), vec![2; 1000 * 4]);
+        let mut output = vec![9; 1000 * 4];
+        queue.read(time(1000), &mut output);
+        assert!(output.iter().all(|&byte| byte == 0));
+        queue.read(time(48_000), &mut output);
+        assert!(output.iter().all(|&byte| byte == 2));
     }
 
     #[test]

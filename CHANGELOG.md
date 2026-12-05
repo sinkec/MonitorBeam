@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Fix crackling sound in films whose container rounds sound times to a millisecond, such as many
+  `.mkv` files with 5.1 sound.
+
 ## 0.2.0 (2026-11-04)
 
 Tested on the same setup as 0.1.0.

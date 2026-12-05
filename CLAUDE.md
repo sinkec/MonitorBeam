@@ -134,6 +134,9 @@ so they can change during a pause, and the file is untouched. Its `text` is read
 appsrc's caps must include `interlace-mode=progressive`, or `nvcudah264enc` refuses them, which `x264enc` does not
 show: test with `Encoder::detect` too. Measured through decoding the stream again: sound is about 42 ms after the
 picture, constant through pause and seek, from the AAC encoder. Monitor sharing has not been measured the same way.
+Matroska rounds sound times to a millisecond, so `SoundQueue::push` joins a part that starts within 10 ms of
+the previous one's end directly after it. Without that, a 5.1 `.mkv` crackled every 21 ms (fixed 2026-12-05, confirmed
+on the TV).
 
 A film uses `Encoder::film_description`: a slower preset and 16 Mbit/s by default (Video File Quality in Preferences),
 with one key frame per second. It asks for 60 fps unless the user chose a rate, because 24 fps divides better into 60.
@@ -197,7 +200,34 @@ Known on the user's computer: new GTK programs log `Unable to connect to the acc
 the next login (see the project memory). A leftover `gnome_network_displays` null sink from GNOME
 Network Displays may exist; it is not ours, so it is never removed automatically.
 
+## Next time (saved 2026-11-04)
+
+Tests the user has not reported on individually, on 0.2.0 with the real TV. If something fails, release a 0.2.1:
+
+1. Film quality: sharpness and smoothness at High (16 Mbit/s) and 60 fps, and which quality works if it stutters.
+2. Going on from where a film was left, and Start Over.
+3. Keyboard: Space, Left and Right Arrows, Up and Down Arrows. If they fail, `RUST_LOG=debug monitorbeam` shows
+   "shortcut key" when a key reaches the program. The cause of the earlier failure was assumed, not confirmed.
+4. The buttons for 10 second steps, film volume, and Play and Pause in the tray.
+5. Connecting again after a lost connection: turn the TV or Screen Mirroring off during a film, and back on.
+6. The firewall is closed after Quit: `sudo iptables -S INPUT | grep monitorbeam` prints nothing.
+7. The new search after Stop: the message on the TV's row, and the TV coming back without a restart.
+8. Installing the published `.deb` from the Releases page. Nobody has installed that exact file yet.
+9. Still unconfirmed in the README: asking to open the firewall after 12 seconds, and the firewalld path.
+
+Tasks, in the recommended order. Ask the user before starting each:
+
+1. Changing the source during a session, keeping the connection, to avoid the TV's three minute wait.
+2. Subtitles inside video files such as `.mkv`: ask whether the user has such films. Text ones are simple, bitmap ones harder.
+3. An independent security review of the helper, before promoting the program (`/code-review ultra`, which the user starts).
+4. AppStream `metainfo` data, a forum post for Linux Mint and Reddit for the user to publish, and later a PPA.
+5. Changing the order of the playlist, offered but not requested yet.
+6. Later, as the user asked to leave these open: HDR films, GitHub Actions, real fuzz targets. A Debian package is long term.
+
+The local branch `video-file-playback` is merged into `main` and can be deleted.
+
 ## Window and tray
+
 
 The monitors' card also holds the video file controls, chosen under Source: settings on the left, an always visible
 playlist on the right, and playing controls below. The window has a fixed size, 970 × 630, and must not need a scrollbar, also on a 1366 × 768 screen. Anything
